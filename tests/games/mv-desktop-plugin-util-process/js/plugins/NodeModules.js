@@ -23,6 +23,7 @@ check("inspect circular", () => {
     list.self = list;
     return util.inspect(list);
 });
+check("inspect date", () => `${util.inspect(new Date(0))} ${util.inspect(new Date(NaN))}`);
 check("inspect error", () => util.inspect(new TypeError("bad")).split("\n")[0]);
 check("inherits", () => {
     function Base() {}

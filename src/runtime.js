@@ -362,7 +362,7 @@
             if (value === null || typeof value !== "object") return String(value);
             // The WebKit stack has no line with the name and the message.
             if (value instanceof Error) return value.stack ? `${value}\n${value.stack}` : String(value);
-            if (value instanceof Date) return value.toISOString();
+            if (value instanceof Date) return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
             if (value instanceof RegExp) return String(value);
             if (parents.includes(value)) return "[Circular]";
             const isArray = Array.isArray(value);
