@@ -10,6 +10,7 @@ log: console.log: inspect depth 0 { a: [Object] }
 log: console.log: format no values %% %d % 1 %s
 log: console.log: inspect class Point { x: 1 }
 log: console.log: inspect circular { name: 'x', self: [Circular] }
+log: console.log: inspect getters { a: 1, b: [Getter], c: [Setter], d: [Getter/Setter] }
 log: console.log: inspect date 1970-01-01T00:00:00.000Z Invalid Date
 log: console.log: inspect error TypeError: bad
 log: console.log: inherits hello true

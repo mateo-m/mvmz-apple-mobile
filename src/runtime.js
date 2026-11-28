@@ -370,14 +370,21 @@
             parents.push(value);
             const parts = isArray
                 ? value.map((item) => show(item, level + 1))
-                : Object.keys(value).map(
-                      (key) => `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : show(key)}: ${show(value[key], level + 1)}`,
-                  );
+                : Object.keys(value).map((key) => {
+                      const label = /^[A-Za-z_$][\w$]*$/.test(key) ? key : show(key);
+                      return `${label}: ${showProperty(value, key, level + 1)}`;
+                  });
             parents.pop();
             const name = value.constructor?.name;
             const prefix = isArray || !name || name === "Object" ? "" : `${name} `;
             const [open, close] = isArray ? ["[", "]"] : ["{", "}"];
             return prefix + (parts.length ? `${open} ${parts.join(", ")} ${close}` : open + close);
+        };
+        const showProperty = (object, key, level) => {
+            const { get, set, value } = Object.getOwnPropertyDescriptor(object, key);
+            if (get) return set ? "[Getter/Setter]" : "[Getter]";
+            if (set) return "[Setter]";
+            return show(value, level);
         };
         return show(value, 0);
     };

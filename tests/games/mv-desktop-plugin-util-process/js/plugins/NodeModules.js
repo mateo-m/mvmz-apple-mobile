@@ -23,6 +23,9 @@ check("inspect circular", () => {
     list.self = list;
     return util.inspect(list);
 });
+check("inspect getters", () =>
+    util.inspect({ a: 1, get b() { throw new Error("ran"); }, set c(v) {}, get d() { return 1; }, set d(v) {} }),
+);
 check("inspect date", () => `${util.inspect(new Date(0))} ${util.inspect(new Date(NaN))}`);
 check("inspect error", () => util.inspect(new TypeError("bad")).split("\n")[0]);
 check("inherits", () => {
