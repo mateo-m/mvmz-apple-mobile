@@ -1,0 +1,22 @@
+log: console.log: same process true
+log: console.log: same util true
+log: console.log: format list has 3 items 4 {"a":1} [ 1 ] %
+log: console.log: format extra a b 1 { c: 'd' }
+log: console.log: format no string { a: 1 } 2
+log: console.log: inspect { a: [ 1, 'b' ], 'c-d': { e: null, f: undefined }, g: [Function: g] }
+log: console.log: inspect empty [ {}, [], '', 1n, Symbol(s) ]
+log: console.log: inspect depth { a: { b: { c: [Object] } }, e: [ [ [Array] ] ] }
+log: console.log: inspect depth 0 { a: [Object] }
+log: console.log: format no values %% %d % 1 %s
+log: console.log: inspect class Point { x: 1 }
+log: console.log: inspect circular { name: 'x', self: [Circular] }
+log: console.log: inspect error TypeError: bad
+log: console.log: inherits hello true
+log: console.warn: DeprecationWarning: old is gone
+log: console.log: deprecate 4
+log: console.log: text ok
+log: console.log: promisify 2
+log: console.log: promisify error no
+log: console.log: promisify custom custom
+log: console.log: plugin started
+frame

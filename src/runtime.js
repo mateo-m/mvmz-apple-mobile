@@ -349,6 +349,95 @@
         },
     };
 
+    // MARK: util
+
+    const inspect = (value, options = {}) => {
+        const depth = options.depth === undefined ? 2 : (options.depth ?? Infinity);
+        const parents = [];
+        const show = (value, level) => {
+            if (typeof value === "string") return `'${value.replace(/[\\']/g, "\\$&")}'`;
+            if (typeof value === "bigint") return `${value}n`;
+            if (typeof value === "symbol") return value.toString();
+            if (typeof value === "function") return `[Function: ${value.name || "(anonymous)"}]`;
+            if (value === null || typeof value !== "object") return String(value);
+            // The WebKit stack has no line with the name and the message.
+            if (value instanceof Error) return value.stack ? `${value}\n${value.stack}` : String(value);
+            if (value instanceof Date) return value.toISOString();
+            if (value instanceof RegExp) return String(value);
+            if (parents.includes(value)) return "[Circular]";
+            const isArray = Array.isArray(value);
+            if (level > depth) return isArray ? "[Array]" : "[Object]";
+            parents.push(value);
+            const parts = isArray
+                ? value.map((item) => show(item, level + 1))
+                : Object.keys(value).map(
+                      (key) => `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : show(key)}: ${show(value[key], level + 1)}`,
+                  );
+            parents.pop();
+            const name = value.constructor?.name;
+            const prefix = isArray || !name || name === "Object" ? "" : `${name} `;
+            const [open, close] = isArray ? ["[", "]"] : ["{", "}"];
+            return prefix + (parts.length ? `${open} ${parts.join(", ")} ${close}` : open + close);
+        };
+        return show(value, 0);
+    };
+    const showArgument = (arg) => (typeof arg === "string" ? arg : inspect(arg));
+    const toJson = (arg) => {
+        try {
+            return JSON.stringify(arg);
+        } catch {
+            return "[Circular]";
+        }
+    };
+    const placeholders = {
+        s: showArgument,
+        d: (arg) => String(Number(arg)),
+        i: (arg) => String(parseInt(arg)),
+        f: (arg) => String(parseFloat(arg)),
+        j: toJson,
+        o: inspect,
+        O: inspect,
+    };
+    const format = (...args) => {
+        if (typeof args[0] !== "string") return args.map(showArgument).join(" ");
+        if (args.length === 1) return args[0];
+        let next = 1;
+        const text = args[0].replace(/%[sdifjoO%]/g, (token) => {
+            if (token === "%%") return "%";
+            if (next >= args.length) return token;
+            return placeholders[token[1]](args[next++]);
+        });
+        return [text, ...args.slice(next).map(showArgument)].join(" ");
+    };
+    const promisifyCustom = Symbol.for("nodejs.util.promisify.custom");
+    const promisify = (fn) =>
+        fn[promisifyCustom] ??
+        function (...args) {
+            return new Promise((resolve, reject) =>
+                fn.call(this, ...args, (error, value) => (error ? reject(error) : resolve(value))),
+            );
+        };
+    promisify.custom = promisifyCustom;
+    const util = {
+        format,
+        inspect,
+        promisify,
+        inherits: (ctor, superCtor) => {
+            ctor.super_ = superCtor;
+            Object.setPrototypeOf(ctor.prototype, superCtor.prototype);
+        },
+        deprecate: (fn, message) => {
+            let warned = false;
+            return function (...args) {
+                if (!warned) console.warn(`DeprecationWarning: ${message}`);
+                warned = true;
+                return fn.apply(this, args);
+            };
+        },
+        TextEncoder,
+        TextDecoder,
+    };
+
     // MARK: NW.js
 
     const exit = () => post({ type: "exit" });
@@ -371,7 +460,19 @@
             return new URL(String(p).endsWith("/") && !href.endsWith("/") ? href + "/" : href);
         },
     };
-    const modules = { fs, "fs/promises": fs.promises, path, os, url, crypto, "nw.gui": nwGui };
+    // MZ's main.js stops with an error when this path starts with
+    // /private/var, so it must stay relative to the game folder.
+    const process = {
+        platform: os.platform(),
+        env: {},
+        argv: [],
+        versions: {},
+        cwd: () => "/",
+        exit,
+        on: noop,
+        mainModule: { filename: "/index.html" },
+    };
+    const modules = { fs, "fs/promises": fs.promises, path, os, url, crypto, util, process, "nw.gui": nwGui };
 
     // Plugins also load CommonJS files of the game folder.
     const loaded = new Map();
@@ -432,18 +533,7 @@
 
     window.nw = nwGui;
     window.require = requireFrom("/");
-    // MZ's main.js stops with an error when this path starts with
-    // /private/var, so it must stay relative to the game folder.
-    window.process = {
-        platform: os.platform(),
-        env: {},
-        argv: [],
-        versions: {},
-        cwd: () => "/",
-        exit,
-        on: noop,
-        mainModule: { filename: "/index.html" },
-    };
+    window.process = process;
     window.chrome = Object.assign(window.chrome || {}, { runtime: { reload: () => location.reload() } });
     window.close = exit;
 
