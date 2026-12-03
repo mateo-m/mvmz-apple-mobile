@@ -482,9 +482,9 @@
 
     // MARK: child_process
 
-    // An app on iOS cannot start a process. Each call fails as Node fails
-    // when it cannot find the command, so a plugin that opens a folder or
-    // a link gets an error and the game goes on.
+    // An app on iOS cannot start a process. Each call fails with ENOENT,
+    // as in Node when the program is missing, and a failure that no
+    // listener takes is dropped, so the game goes on.
     const spawnError = (file) =>
         Object.assign(new Error(`spawn ${file} ENOENT`), { code: "ENOENT", syscall: `spawn ${file}`, path: file });
     const failedChild = (file, callback) => {
