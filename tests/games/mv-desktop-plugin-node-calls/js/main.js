@@ -1,6 +1,8 @@
 const path = require("path");
 const fs = require("fs");
 const { pathToFileURL } = require("url");
+// Desktop plugins load this at boot to open folders and links.
+const childProcess = require("child_process");
 const check = (name, run) => {
     try {
         console.log(`${name} ${run()}`);
@@ -9,6 +11,21 @@ const check = (name, run) => {
     }
 };
 check("platform", () => process.platform);
+check("same child process", () => require("node:child_process") === childProcess);
+check("exec sync", () => childProcess.execSync("explorer ."));
+check("exec file sync", () => childProcess.execFileSync("tasklist"));
+check("spawn sync", () => {
+    const { error, status } = childProcess.spawnSync("tasklist");
+    return `${error.code} ${status}`;
+});
+childProcess.exec("explorer .", (error, stdout, stderr) => console.log(`exec ${error.code} "${stdout}" "${stderr}"`));
+childProcess.exec("start .", { windowsHide: true }, (error) => console.log(`exec options ${error.code}`));
+childProcess.exec("start .");
+childProcess.execFile("tasklist", ["/fo", "csv"], (error) => console.log(`exec file ${error.message}`));
+childProcess
+    .spawn("cmd", ["/c", "start", "."])
+    .on("error", (error) => console.log(`spawn error ${error.code}`))
+    .once("close", (code) => console.log(`spawn close ${code}`));
 check("kernel release", () => require("os").release());
 // A save plugin of a desktop release builds its folder like this on macOS.
 check("save folder", () => path.join(require("os").homedir(), "Library", "Application Support", "Game", "saves"));
