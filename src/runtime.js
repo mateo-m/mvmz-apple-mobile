@@ -479,7 +479,52 @@
         on: noop,
         mainModule: { filename: "/index.html" },
     };
-    const modules = { fs, "fs/promises": fs.promises, path, os, url, crypto, util, process, "nw.gui": nwGui };
+
+    // MARK: child_process
+
+    // An app on iOS cannot start a process. Each call fails as Node fails
+    // when it cannot find the command, so a plugin that opens a folder or
+    // a link gets an error and the game goes on.
+    const spawnError = (file) =>
+        Object.assign(new Error(`spawn ${file} ENOENT`), { code: "ENOENT", syscall: `spawn ${file}`, path: file });
+    const failedChild = (file, callback) => {
+        const error = spawnError(file);
+        const listeners = { error: [], close: [] };
+        const child = { on: (event, listener) => (listeners[event]?.push(listener), child) };
+        child.once = child.on;
+        setTimeout(() => {
+            callback?.(error, "", "");
+            listeners.error.forEach((listener) => listener(error));
+            listeners.close.forEach((listener) => listener(-2, null));
+        });
+        return child;
+    };
+    const lastCallback = (args) => (typeof args.at(-1) === "function" ? args.at(-1) : undefined);
+    const childProcess = {
+        exec: (command, ...args) => failedChild(command, lastCallback(args)),
+        execFile: (file, ...args) => failedChild(file, lastCallback(args)),
+        spawn: (file) => failedChild(file),
+        execSync: (command) => {
+            throw spawnError(command);
+        },
+        execFileSync: (file) => {
+            throw spawnError(file);
+        },
+        spawnSync: (file) => ({ error: spawnError(file) }),
+    };
+
+    const modules = {
+        fs,
+        "fs/promises": fs.promises,
+        path,
+        os,
+        url,
+        crypto,
+        util,
+        process,
+        child_process: childProcess,
+        "nw.gui": nwGui,
+    };
 
     // Plugins also load CommonJS files of the game folder.
     const loaded = new Map();
