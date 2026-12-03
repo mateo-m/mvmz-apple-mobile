@@ -518,7 +518,7 @@
         execFileSync: (file) => {
             throw spawnError(file);
         },
-        spawnSync: (file) => ({ error: spawnError(file) }),
+        spawnSync: (file) => ({ error: spawnError(file), status: null, signal: null, output: null, pid: 0 }),
     };
 
     const modules = {

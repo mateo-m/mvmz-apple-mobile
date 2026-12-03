@@ -14,7 +14,10 @@ check("platform", () => process.platform);
 check("same child process", () => require("node:child_process") === childProcess);
 check("exec sync", () => childProcess.execSync("explorer ."));
 check("exec file sync", () => childProcess.execFileSync("tasklist"));
-check("spawn sync", () => childProcess.spawnSync("tasklist").error.code);
+check("spawn sync", () => {
+    const { error, status } = childProcess.spawnSync("tasklist");
+    return `${error.code} ${status}`;
+});
 childProcess.exec("explorer .", (error, stdout, stderr) => console.log(`exec ${error.code} "${stdout}" "${stderr}"`));
 childProcess.exec("start .", { windowsHide: true }, (error) => console.log(`exec options ${error.code}`));
 childProcess.exec("start .");
