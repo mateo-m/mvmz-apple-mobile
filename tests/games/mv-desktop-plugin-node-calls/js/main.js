@@ -23,6 +23,7 @@ childProcess
     .spawn("cmd", ["/c", "start", "."])
     .on("error", (error) => console.log(`spawn error ${error.code}`))
     .once("close", (code) => console.log(`spawn close ${code}`));
+check("kernel release", () => require("os").release());
 // A save plugin of a desktop release builds its folder like this on macOS.
 check("save folder", () => path.join(require("os").homedir(), "Library", "Application Support", "Game", "saves"));
 check("folder url", () => new URL("picture.png", pathToFileURL("/img/")).pathname);

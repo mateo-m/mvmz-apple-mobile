@@ -457,8 +457,16 @@
     // A desktop release of MV or MZ runs on Windows or macOS, and a plugin
     // can stop the game on any other platform. Plugins keep their own saves
     // in the home folder, and the app keeps the saves of a game over an
-    // update or a restore only in its save folder.
-    const os = { platform: () => "darwin", homedir: () => "/save", tmpdir: () => "/", EOL: "\n" };
+    // update or a restore only in its save folder. A device check plugin
+    // keeps the kernel release in each save and compares it on load, so
+    // the release stays the same over iOS updates.
+    const os = {
+        platform: () => "darwin",
+        release: () => "24.0.0",
+        homedir: () => "/save",
+        tmpdir: () => "/",
+        EOL: "\n",
+    };
     // Plugins turn file paths into file URLs to load game files. Here the
     // core serves those files, so the URLs use the core's scheme.
     const url = {
