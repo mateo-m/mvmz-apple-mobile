@@ -9,6 +9,7 @@ const check = (name, run) => {
     }
 };
 check("platform", () => process.platform);
+check("kernel release", () => require("os").release());
 // A save plugin of a desktop release builds its folder like this on macOS.
 check("save folder", () => path.join(require("os").homedir(), "Library", "Application Support", "Game", "saves"));
 check("folder url", () => new URL("picture.png", pathToFileURL("/img/")).pathname);
