@@ -521,6 +521,23 @@
         spawnSync: (file) => ({ error: spawnError(file), status: null, signal: null, output: null, pid: 0 }),
     };
 
+    // MARK: greenworks
+
+    // The Steam library of a game needs a native module that cannot load
+    // here. This one answers as on a PC where Steam is not running. A plugin
+    // can still ask for the language, or call any other Steam function.
+    // Those others do nothing.
+    const steam = {
+        initAPI: () => false,
+        isSteamRunning: () => false,
+        getCurrentGameLanguage: () => "english",
+        getCurrentUILanguage: () => "english",
+        init: () => {
+            throw new Error("Steam initialization failed. Steam is not running.");
+        },
+    };
+    const greenworks = new Proxy(steam, { get: (target, key) => (key in target ? target[key] : noop) });
+
     const modules = {
         fs,
         "fs/promises": fs.promises,
@@ -562,6 +579,7 @@
         const file = /^\.{0,2}\//.test(name) ? path.resolve(folder, name) : null;
         if (!realPaths.has(file)) realPaths.set(file, findReal(name, file));
         const real = realPaths.get(file);
+        if (path.basename(real).toLowerCase() === "greenworks.js") return greenworks;
         if (!loaded.has(real)) {
             const source = fs.readFileSync(real, "utf8");
             const module = { exports: {} };
