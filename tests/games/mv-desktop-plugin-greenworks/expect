@@ -5,5 +5,6 @@ log: console.log: game language english
 log: console.log: menu language english
 log: console.log: init threw Steam initialization failed. Steam is not running.
 log: console.log: listener undefined
+log: console.log: library that loads true
 log: console.log: missing library threw MODULE_NOT_FOUND
 frame

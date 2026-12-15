@@ -579,7 +579,6 @@
         const file = /^\.{0,2}\//.test(name) ? path.resolve(folder, name) : null;
         if (!realPaths.has(file)) realPaths.set(file, findReal(name, file));
         const real = realPaths.get(file);
-        if (path.basename(real).toLowerCase() === "greenworks.js") return greenworks;
         if (!loaded.has(real)) {
             const source = fs.readFileSync(real, "utf8");
             const module = { exports: {} };
@@ -601,9 +600,13 @@
                     );
                 }
             } catch (error) {
-                // As in Node, the next require of a file that failed runs it again.
-                loaded.delete(real);
-                throw error;
+                if (path.basename(real).toLowerCase() === "greenworks.js") {
+                    module.exports = greenworks;
+                } else {
+                    // As in Node, the next require of a file that failed runs it again.
+                    loaded.delete(real);
+                    throw error;
+                }
             }
         }
         return loaded.get(real).exports;
