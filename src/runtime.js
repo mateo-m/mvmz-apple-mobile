@@ -449,9 +449,10 @@
 
     const exit = () => post({ type: "exit" });
     const noop = () => {};
+    const withNoops = (known) => new Proxy(known, { get: (target, key) => (key in target ? target[key] : noop) });
     // A plugin can call any window method (maximize, setResizable, ...).
     // None of them mean anything in a phone app.
-    const nwWindow = new Proxy({}, { get: (target, key) => (key in target ? target[key] : noop) });
+    const nwWindow = withNoops({});
     const nwApp = { argv: [], manifest: {}, quit: exit, closeAllWindows: exit };
     const nwGui = { App: nwApp, Window: { get: () => nwWindow }, Menu: class { createMacBuiltin() {} } };
     // A desktop release of MV or MZ runs on Windows or macOS, and a plugin
@@ -521,6 +522,22 @@
         spawnSync: (file) => ({ error: spawnError(file), status: null, signal: null, output: null, pid: 0 }),
     };
 
+    // MARK: greenworks
+
+    // Takes the place of a greenworks.js that fails to load, as it does when
+    // it needs its native module. This one answers as on a PC where Steam is
+    // not running. A plugin can still ask for the language, or call any other
+    // Steam function. Those others do nothing.
+    const greenworks = withNoops({
+        initAPI: () => false,
+        isSteamRunning: () => false,
+        getCurrentGameLanguage: () => "english",
+        getCurrentUILanguage: () => "english",
+        init: () => {
+            throw new Error("Steam initialization failed. Steam is not running.");
+        },
+    });
+
     const modules = {
         fs,
         "fs/promises": fs.promises,
@@ -583,9 +600,14 @@
                     );
                 }
             } catch (error) {
-                // As in Node, the next require of a file that failed runs it again.
-                loaded.delete(real);
-                throw error;
+                if (path.basename(real).toLowerCase() === "greenworks.js") {
+                    post({ type: "log", text: `${real} did not load: ${error}`.toWellFormed() });
+                    module.exports = greenworks;
+                } else {
+                    // As in Node, the next require of a file that failed runs it again.
+                    loaded.delete(real);
+                    throw error;
+                }
             }
         }
         return loaded.get(real).exports;

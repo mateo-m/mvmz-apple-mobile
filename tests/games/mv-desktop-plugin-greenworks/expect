@@ -1,0 +1,12 @@
+log: /js/libs/greenworks.js did not load: *
+log: console.log: starts false
+log: console.log: same library true
+log: console.log: steam runs false
+log: console.log: game language english
+log: console.log: menu language english
+log: console.log: init threw Steam initialization failed. Steam is not running.
+log: console.log: listener undefined
+log: console.log: library that loads true
+log: console.log: other library threw broken
+log: console.log: missing library threw MODULE_NOT_FOUND
+frame
