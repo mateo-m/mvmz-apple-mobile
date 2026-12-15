@@ -13,5 +13,6 @@ check("menu language", () => require("./js/libs/greenworks").getCurrentUILanguag
 check("init", () => require("./js/libs/greenworks").init());
 check("listener", () => require("./js/libs/greenworks").on("game-overlay-activated", () => {}));
 check("library that loads", () => require("./js/plain/greenworks").initAPI());
+check("other library", () => require("./js/plain/broken"));
 check("missing library", () => require("./greenworks"));
 window.onload = () => requestAnimationFrame(() => {});
