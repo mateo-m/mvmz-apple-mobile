@@ -972,8 +972,10 @@
                 // rejects a pending suspend() or play() with AbortError when a
                 // resume() or pause() comes before it ends.
                 if (context && context.state === "running") context.suspend().catch(() => {});
-                playingMedia = [...document.querySelectorAll("video, audio")].filter((m) => !m.paused);
-                playingMedia.forEach((m) => m.pause());
+                const media = [...document.querySelectorAll("video, audio")].filter((m) => !m.paused);
+                media.forEach((m) => m.pause());
+                // A video that plays only to load stays paused on resume.
+                playingMedia = media.filter((m) => !priming.has(m) || gamePlayed.has(m));
             }
             try {
                 // Until the boot scene ends, the resume point that the page
