@@ -27,13 +27,17 @@ CFLAGS := -isysroot $(SYSROOT) -target $(TARGET) -fobjc-arc -Os -Wall -Werror -W
 
 OUT := out/$(SDK)
 SOURCES := src/mvmz_core.m src/MvmzFileServer.m
-OBJECTS := $(SOURCES:src/%.m=$(OUT)/obj/%.o)
+OBJECTS := $(SOURCES:src/%.m=$(OUT)/obj/%.o) $(OUT)/obj/mvmz_ogg.o
 
 $(OUT)/libmvmz.a: $(OBJECTS)
 	rm -f $@
 	$(AR) rcs $@ $^
 
-$(OUT)/obj/%.o: src/%.m src/mvmz_core.h src/MvmzFileServer.h src/runtime.js Makefile
+$(OUT)/obj/%.o: src/%.m src/mvmz_core.h src/MvmzFileServer.h src/mvmz_ogg.h src/runtime.js Makefile
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OUT)/obj/mvmz_ogg.o: src/mvmz_ogg.c src/mvmz_ogg.h src/vendor/stb_vorbis.c Makefile
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 

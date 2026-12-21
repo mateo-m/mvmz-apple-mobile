@@ -5,6 +5,8 @@
 
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include "mvmz_ogg.h"
+
 @implementation MvmzFileServer {
     NSString *_root;
     dispatch_queue_t _queue;
@@ -167,7 +169,17 @@ static NSString *mimeType(NSString *path) {
                    : [self failure:error body:body];
     }
     if (!exists) {
-        return 404;
+        NSData *audio = reads ? [self wavForMissingM4a:request.URL] : nil;
+        if (!audio) {
+            return 404;
+        }
+        headers[@"Content-Type"] = @"audio/wav";
+        if ([method isEqualToString:@"GET"]) {
+            *body = audio;
+        } else {
+            headers[@"Content-Length"] = @(audio.length).stringValue;
+        }
+        return 200;
     }
     if ([method isEqualToString:@"DELETE"]) {
         return [files removeItemAtPath:path error:&error] ? 204 : [self failure:error body:body];
@@ -230,6 +242,77 @@ static NSString *mimeType(NSString *path) {
     }
     *body = data;
     return 200;
+}
+
+// MV asks for the .m4a copy of each sound when the web view cannot play
+// Ogg (runtime.js), and many desktop games ship only the .ogg file. The
+// .ogg file then comes as a WAV that MV decodes. An encrypted game asks
+// for .rpgmvm, and has .rpgmvo: a 16-byte header, then the Ogg file with
+// its first 16 bytes XORed with the key in data/System.json. The WAV
+// comes back in the same form.
+- (nullable NSData *)wavForMissingM4a:(NSURL *)url {
+    NSString *ext = url.pathExtension.lowercaseString;
+    const BOOL encrypted = [ext isEqualToString:@"rpgmvm"];
+    if (!encrypted && ![ext isEqualToString:@"m4a"]) {
+        return nil;
+    }
+    NSURL *oggURL = [url.URLByDeletingPathExtension URLByAppendingPathExtension:encrypted ? @"rpgmvo" : @"ogg"];
+    NSString *oggPath = [self pathForURL:oggURL];
+    NSMutableData *ogg = oggPath ? [NSMutableData dataWithContentsOfFile:oggPath] : nil;
+    if (!ogg) {
+        return nil;
+    }
+    NSData *key = nil;
+    NSData *header = nil;
+    if (encrypted) {
+        key = [self encryptionKey];
+        if (key.length != 16 || ogg.length < 32) {
+            return nil;
+        }
+        header = [ogg subdataWithRange:NSMakeRange(0, 16)];
+        [ogg replaceBytesInRange:NSMakeRange(0, 16) withBytes:NULL length:0];
+        xorHead(ogg, key);
+    }
+    size_t length = 0;
+    unsigned char *wav = mvmz_ogg_to_wav(ogg.bytes, ogg.length, &length);
+    if (!wav) {
+        return nil;
+    }
+    NSMutableData *result = [NSMutableData dataWithBytesNoCopy:wav length:length freeWhenDone:YES];
+    if (encrypted) {
+        xorHead(result, key);
+        [result replaceBytesInRange:NSMakeRange(0, 0) withBytes:header.bytes length:header.length];
+    }
+    return result;
+}
+
+static void xorHead(NSMutableData *data, NSData *key) {
+    unsigned char *bytes = data.mutableBytes;
+    const unsigned char *keyBytes = key.bytes;
+    for (NSUInteger i = 0; i < MIN(key.length, data.length); i++) {
+        bytes[i] ^= keyBytes[i];
+    }
+}
+
+// The key of an encrypted MV game: 32 hex digits in System.json.
+- (nullable NSData *)encryptionKey {
+    NSString *path = [self pathForURL:[NSURL URLWithString:@"/data/System.json"]];
+    NSData *json = path ? [NSData dataWithContentsOfFile:path] : nil;
+    NSDictionary *system = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
+    NSString *hex = [system isKindOfClass:NSDictionary.class] ? system[@"encryptionKey"] : nil;
+    if (![hex isKindOfClass:NSString.class] || hex.length != 32) {
+        return nil;
+    }
+    NSMutableData *key = [NSMutableData dataWithCapacity:16];
+    for (NSUInteger i = 0; i < 32; i += 2) {
+        unsigned int byte = 0;
+        if (![[NSScanner scannerWithString:[hex substringWithRange:NSMakeRange(i, 2)]] scanHexInt:&byte]) {
+            return nil;
+        }
+        const unsigned char value = byte;
+        [key appendBytes:&value length:1];
+    }
+    return key;
 }
 
 - (NSInteger)failure:(NSError *)error body:(NSData **)body {

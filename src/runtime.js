@@ -658,6 +658,30 @@
         speedApplied = true;
     };
 
+    // WebKit before iOS 18.4 cannot decode Ogg, and the simulator says
+    // that it can, then fails. So MV always asks for the .m4a copy of a
+    // sound, and the file server turns the .ogg file into a WAV when
+    // the game has no .m4a copy. MV reads the loop points of a sound
+    // from its Ogg or MP4 tags, and the WAV has them as strings in its
+    // "vcmt" chunk.
+    const useM4aForMV = () => {
+        if (typeof WebAudio === "undefined") return;
+        WebAudio.canPlayOgg = () => false;
+        const readLoopComments = WebAudio.prototype._readLoopComments;
+        WebAudio.prototype._readLoopComments = function (array) {
+            if (this._readFourCharacters(array, 0) !== "RIFF") return readLoopComments.call(this, array);
+            for (let index = 12; index + 8 <= array.length; ) {
+                const name = this._readFourCharacters(array, index);
+                const size = this._readLittleEndian(array, index + 4);
+                if (name === "fmt ") this._sampleRate = this._readLittleEndian(array, index + 12);
+                // _readMetaData stops 10 bytes before the end it gets.
+                if (name === "vcmt") this._readMetaData(array, index + 8, size + 10);
+                if (name === "data") break;
+                index += 8 + size + (size & 1);
+            }
+        };
+    };
+
     const runFrame = (time) => {
         scheduled = false;
         if (paused) return;
@@ -665,12 +689,9 @@
         waiting.clear();
         if (!speedApplied) {
             // The simulator says that it plays Ogg, then fails to decode
-            // it. Without Ogg, MV loads the .m4a copy of each sound, and
-            // MZ uses its own decoder.
-            if (settings.simulator) {
-                if (typeof WebAudio !== "undefined") WebAudio.canPlayOgg = () => false;
-                if (typeof Utils !== "undefined") Utils.canPlayOgg = () => false;
-            }
+            // it. Without Ogg, MZ uses its own decoder.
+            if (settings.simulator && typeof Utils !== "undefined") Utils.canPlayOgg = () => false;
+            if (typeof Utils !== "undefined" && Utils.RPGMAKER_NAME === "MV") useM4aForMV();
             applySpeed();
         }
         for (const callback of callbacks) callback(time);
