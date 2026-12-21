@@ -639,7 +639,7 @@
     // with preload "auto". A game that waits for "canplay" before it
     // plays the video then waits forever. A muted play loads the video,
     // and the pause after it stops the video again, unless the game
-    // played it in the meantime.
+    // played it in the meantime. The sound comes back either way.
     const createElement = Document.prototype.createElement;
     const gamePlayed = new WeakSet();
     const priming = new WeakSet();
@@ -657,10 +657,8 @@
         video.muted = true;
         const done = () => {
             priming.delete(video);
-            if (!gamePlayed.has(video)) {
-                video.pause();
-                video.muted = muted;
-            }
+            if (!gamePlayed.has(video)) video.pause();
+            video.muted = muted;
         };
         play.call(video).then(done, done);
     };

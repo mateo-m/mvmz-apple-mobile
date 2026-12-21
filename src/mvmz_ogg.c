@@ -53,8 +53,9 @@ unsigned char *mvmz_ogg_to_wav(const unsigned char *ogg, size_t length, size_t *
     const size_t commentPadded = commentSize + (commentSize & 1);
     const size_t frames = stb_vorbis_stream_length_in_samples(vorbis);
     // The length in the header can be short of the real length, so the
-    // buffer grows when the decoder gives more.
-    size_t capacity = frames ? frames : info.sample_rate;
+    // buffer grows when the decoder gives more. The spare frame lets the
+    // decoder report the end without a grow.
+    size_t capacity = frames ? frames + 1 : info.sample_rate;
     short *samples = malloc(capacity * channels * sizeof(short));
     size_t decoded = 0;
     while (samples) {
