@@ -627,6 +627,53 @@
     // keeps the focus, and the app pauses the game when it goes away.
     Document.prototype.hasFocus = () => true;
 
+    // MARK: video
+
+    // Games and plugins make their videos with document.createElement,
+    // often through PIXI, and keep them out of the page.
+    //
+    // On an iPhone, a video without playsinline plays in the full-screen
+    // player of iOS, over the game.
+    //
+    // iOS loads only the metadata of a video that does not play, also
+    // with preload "auto". A game that waits for "canplay" before it
+    // plays the video then waits forever. A muted play loads the video,
+    // and the pause after it stops the video again, unless the game
+    // played it in the meantime.
+    const createElement = Document.prototype.createElement;
+    const gamePlayed = new WeakSet();
+    const priming = new WeakSet();
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+        if (priming.has(this)) gamePlayed.add(this);
+        return play.apply(this, arguments);
+    };
+    const loadVideo = (video) => {
+        if (video.preload !== "auto" || !video.paused || priming.has(video)) return;
+        if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return;
+        priming.add(video);
+        gamePlayed.delete(video);
+        const muted = video.muted;
+        video.muted = true;
+        const done = () => {
+            priming.delete(video);
+            if (!gamePlayed.has(video)) {
+                video.pause();
+                video.muted = muted;
+            }
+        };
+        play.call(video).then(done, done);
+    };
+    Document.prototype.createElement = function (name) {
+        const element = createElement.apply(this, arguments);
+        if (element instanceof HTMLVideoElement) {
+            element.playsInline = true;
+            // WebKit fires "suspend" when it stops loading.
+            element.addEventListener("suspend", () => loadVideo(element));
+        }
+        return element;
+    };
+
     // MARK: frames, pause, and speed
 
     const nativeRequestFrame = window.requestAnimationFrame.bind(window);
