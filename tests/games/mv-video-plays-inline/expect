@@ -1,0 +1,2 @@
+frame
+log: console.log: plays inline: true

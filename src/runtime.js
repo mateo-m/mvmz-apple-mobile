@@ -627,6 +627,51 @@
     // keeps the focus, and the app pauses the game when it goes away.
     Document.prototype.hasFocus = () => true;
 
+    // MARK: video
+
+    // Games and plugins make their videos with document.createElement,
+    // often through PIXI, and keep them out of the page.
+    //
+    // On an iPhone, a video without playsinline plays in the full-screen
+    // player of iOS, over the game.
+    //
+    // iOS loads only the metadata of a video that does not play, also
+    // with preload "auto". A game that waits for "canplay" before it
+    // plays the video then waits forever. A muted play loads the video,
+    // and the pause after it stops the video again, unless the game
+    // played it in the meantime. The sound comes back either way.
+    const createElement = Document.prototype.createElement;
+    const gamePlayed = new WeakSet();
+    const priming = new WeakSet();
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+        if (priming.has(this)) gamePlayed.add(this);
+        return play.apply(this, arguments);
+    };
+    const loadVideo = (video) => {
+        if (video.preload !== "auto" || !video.paused || priming.has(video)) return;
+        if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return;
+        priming.add(video);
+        gamePlayed.delete(video);
+        const muted = video.muted;
+        video.muted = true;
+        const done = () => {
+            priming.delete(video);
+            if (!gamePlayed.has(video)) video.pause();
+            video.muted = muted;
+        };
+        play.call(video).then(done, done);
+    };
+    Document.prototype.createElement = function (name) {
+        const element = createElement.apply(this, arguments);
+        if (element instanceof HTMLVideoElement) {
+            element.playsInline = true;
+            // WebKit fires "suspend" when it stops loading.
+            element.addEventListener("suspend", () => loadVideo(element));
+        }
+        return element;
+    };
+
     // MARK: frames, pause, and speed
 
     const nativeRequestFrame = window.requestAnimationFrame.bind(window);
@@ -658,6 +703,30 @@
         speedApplied = true;
     };
 
+    // WebKit before iOS 18.4 cannot decode Ogg, and the simulator says
+    // that it can, then fails. So MV always asks for the .m4a copy of a
+    // sound, and the file server turns the .ogg file into a WAV when
+    // the game has no .m4a copy. MV reads the loop points of a sound
+    // from its Ogg or MP4 tags, and the WAV has them as strings in its
+    // "vcmt" chunk.
+    const useM4aForMV = () => {
+        if (typeof WebAudio === "undefined") return;
+        WebAudio.canPlayOgg = () => false;
+        const readLoopComments = WebAudio.prototype._readLoopComments;
+        WebAudio.prototype._readLoopComments = function (array) {
+            if (this._readFourCharacters(array, 0) !== "RIFF") return readLoopComments.call(this, array);
+            for (let index = 12; index + 8 <= array.length; ) {
+                const name = this._readFourCharacters(array, index);
+                const size = this._readLittleEndian(array, index + 4);
+                if (name === "fmt ") this._sampleRate = this._readLittleEndian(array, index + 12);
+                // _readMetaData stops 10 bytes before the end it gets.
+                if (name === "vcmt") this._readMetaData(array, index + 8, size + 10);
+                if (name === "data") break;
+                index += 8 + size + (size & 1);
+            }
+        };
+    };
+
     const runFrame = (time) => {
         scheduled = false;
         if (paused) return;
@@ -665,12 +734,9 @@
         waiting.clear();
         if (!speedApplied) {
             // The simulator says that it plays Ogg, then fails to decode
-            // it. Without Ogg, MV loads the .m4a copy of each sound, and
-            // MZ uses its own decoder.
-            if (settings.simulator) {
-                if (typeof WebAudio !== "undefined") WebAudio.canPlayOgg = () => false;
-                if (typeof Utils !== "undefined") Utils.canPlayOgg = () => false;
-            }
+            // it. Without Ogg, MZ uses its own decoder.
+            if (settings.simulator && typeof Utils !== "undefined") Utils.canPlayOgg = () => false;
+            if (typeof Utils !== "undefined" && Utils.RPGMAKER_NAME === "MV") useM4aForMV();
             applySpeed();
         }
         for (const callback of callbacks) callback(time);
@@ -906,8 +972,10 @@
                 // rejects a pending suspend() or play() with AbortError when a
                 // resume() or pause() comes before it ends.
                 if (context && context.state === "running") context.suspend().catch(() => {});
-                playingMedia = [...document.querySelectorAll("video, audio")].filter((m) => !m.paused);
-                playingMedia.forEach((m) => m.pause());
+                const media = [...document.querySelectorAll("video, audio")].filter((m) => !m.paused);
+                media.forEach((m) => m.pause());
+                // A video that plays only to load stays paused on resume.
+                playingMedia = media.filter((m) => !priming.has(m) || gamePlayed.has(m));
             }
             try {
                 // Until the boot scene ends, the resume point that the page
