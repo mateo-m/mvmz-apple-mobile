@@ -1,0 +1,4 @@
+log: console.log: the picture came before the last track: true
+log: console.log: stopped track: AbortError
+log: console.log: next track: 200, 10584144 bytes
+log: console.log: the page closes during a conversion

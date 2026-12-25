@@ -10,6 +10,9 @@
 @implementation MvmzFileServer {
     NSString *_root;
     dispatch_queue_t _queue;
+    // Converts one sound at a time and frees each WAV before the next one,
+    // because the WAV of a long track is large.
+    dispatch_queue_t _soundQueue;
     // Tasks that WebKit stopped. WebKit throws if a stopped task gets
     // an answer.
     NSHashTable<id<WKURLSchemeTask>> *_stopped;
@@ -28,6 +31,9 @@ static NSString *_Nullable realPath(NSString *path) {
     if ((self = [super init])) {
         _root = realPath(root) ?: root.stringByStandardizingPath;
         _queue = dispatch_queue_create("mvmz.files", DISPATCH_QUEUE_SERIAL);
+        _soundQueue = dispatch_queue_create(
+            "mvmz.sounds", dispatch_queue_attr_make_with_autorelease_frequency(
+                               DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
         _stopped = [NSHashTable weakObjectsHashTable];
     }
     return self;
@@ -106,29 +112,60 @@ static NSString *mimeType(NSString *path) {
     dispatch_async(_queue, ^{
         NSInteger status = 200;
         NSData *body = nil;
+        NSData *_Nullable (^toWav)(void) = nil;
         NSMutableDictionary<NSString *, NSString *> *headers = [NSMutableDictionary dictionary];
         if (!path || (destination && !destinationPath)) {
             status = 403;
         } else {
-            status = [self answer:request path:path destination:destinationPath headers:headers body:&body];
+            status = [self answer:request
+                             path:path
+                      destination:destinationPath
+                          headers:headers
+                             body:&body
+                            toWav:&toWav];
         }
-        if (!headers[@"Content-Length"]) {
-            headers[@"Content-Length"] = @(body.length).stringValue;
+        if (!toWav) {
+            [self finish:task url:request.URL status:status headers:headers body:body];
+            return;
         }
-        NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:request.URL
-                                                                  statusCode:status
-                                                                 HTTPVersion:@"HTTP/1.1"
-                                                                headerFields:headers];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if ([self->_stopped containsObject:task]) {
+        dispatch_async(self->_soundQueue, ^{
+            NSData *wav = toWav();
+            if (!wav) {
+                [self finish:task url:request.URL status:404 headers:headers body:nil];
                 return;
             }
-            [task didReceiveResponse:response];
-            if (body.length) {
-                [task didReceiveData:body];
-            }
-            [task didFinish];
+            headers[@"Content-Type"] = @"audio/wav";
+            headers[@"Content-Length"] = @(wav.length).stringValue;
+            [self finish:task
+                     url:request.URL
+                  status:200
+                 headers:headers
+                    body:[request.HTTPMethod isEqualToString:@"GET"] ? wav : nil];
         });
+    });
+}
+
+- (void)finish:(id<WKURLSchemeTask>)task
+           url:(NSURL *)url
+        status:(NSInteger)status
+       headers:(NSMutableDictionary<NSString *, NSString *> *)headers
+          body:(nullable NSData *)body {
+    if (!headers[@"Content-Length"]) {
+        headers[@"Content-Length"] = @(body.length).stringValue;
+    }
+    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:url
+                                                              statusCode:status
+                                                             HTTPVersion:@"HTTP/1.1"
+                                                            headerFields:headers];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([self->_stopped containsObject:task]) {
+            return;
+        }
+        [task didReceiveResponse:response];
+        if (body.length) {
+            [task didReceiveData:body];
+        }
+        [task didFinish];
     });
 }
 
@@ -136,12 +173,14 @@ static NSString *mimeType(NSString *path) {
     [_stopped addObject:task];
 }
 
-// Runs one request on the file queue and returns the HTTP status.
+// Runs one request on the file queue and returns the HTTP status. Sets
+// toWav instead when the answer is a sound to convert.
 - (NSInteger)answer:(NSURLRequest *)request
                path:(NSString *)path
         destination:(nullable NSString *)destination
             headers:(NSMutableDictionary<NSString *, NSString *> *)headers
-               body:(NSData **)body {
+               body:(NSData **)body
+              toWav:(NSData *_Nullable (^*)(void))toWav {
     NSFileManager *files = NSFileManager.defaultManager;
     NSString *method = request.HTTPMethod;
     BOOL directory = NO;
@@ -169,17 +208,8 @@ static NSString *mimeType(NSString *path) {
                    : [self failure:error body:body];
     }
     if (!exists) {
-        NSData *audio = reads ? [self wavForMissingM4a:request.URL] : nil;
-        if (!audio) {
-            return 404;
-        }
-        headers[@"Content-Type"] = @"audio/wav";
-        if ([method isEqualToString:@"GET"]) {
-            *body = audio;
-        } else {
-            headers[@"Content-Length"] = @(audio.length).stringValue;
-        }
-        return 200;
+        *toWav = reads ? [self wavForMissingM4a:request.URL] : nil;
+        return 404;
     }
     if ([method isEqualToString:@"DELETE"]) {
         return [files removeItemAtPath:path error:&error] ? 204 : [self failure:error body:body];
@@ -250,7 +280,10 @@ static NSString *mimeType(NSString *path) {
 // for .rpgmvm, and has .rpgmvo: a 16-byte header, then the Ogg file with
 // its first 16 bytes XORed with the key in data/System.json. The WAV
 // comes back in the same form.
-- (nullable NSData *)wavForMissingM4a:(NSURL *)url {
+//
+// The files are read here, so that a later change of them cannot reach
+// this answer. The block that comes back converts the sound.
+- (NSData *_Nullable (^_Nullable)(void))wavForMissingM4a:(NSURL *)url {
     NSString *ext = url.pathExtension.lowercaseString;
     const BOOL encrypted = [ext isEqualToString:@"rpgmvm"];
     if (!encrypted && ![ext isEqualToString:@"m4a"]) {
@@ -258,32 +291,36 @@ static NSString *mimeType(NSString *path) {
     }
     NSURL *oggURL = [url.URLByDeletingPathExtension URLByAppendingPathExtension:encrypted ? @"rpgmvo" : @"ogg"];
     NSString *oggPath = [self pathForURL:oggURL];
-    NSMutableData *ogg = oggPath ? [NSMutableData dataWithContentsOfFile:oggPath] : nil;
+    NSData *ogg = oggPath ? [NSData dataWithContentsOfFile:oggPath options:NSDataReadingMappedIfSafe error:nil] : nil;
     if (!ogg) {
         return nil;
     }
-    NSData *key = nil;
-    NSData *header = nil;
-    if (encrypted) {
-        key = [self encryptionKey];
-        if (key.length != 16 || ogg.length < 32) {
-            return nil;
-        }
-        header = [ogg subdataWithRange:NSMakeRange(0, 16)];
-        [ogg replaceBytesInRange:NSMakeRange(0, 16) withBytes:NULL length:0];
-        xorHead(ogg, key);
+    if (!encrypted) {
+        return ^{
+            return wavFromOgg(ogg);
+        };
     }
-    size_t length = 0;
-    unsigned char *wav = mvmz_ogg_to_wav(ogg.bytes, ogg.length, &length);
-    if (!wav) {
+    NSData *key = [self encryptionKey];
+    if (key.length != 16 || ogg.length < 32) {
         return nil;
     }
-    NSMutableData *result = [NSMutableData dataWithBytesNoCopy:wav length:length freeWhenDone:YES];
-    if (encrypted) {
-        xorHead(result, key);
-        [result replaceBytesInRange:NSMakeRange(0, 0) withBytes:header.bytes length:header.length];
-    }
-    return result;
+    return ^NSData * {
+        NSMutableData *plain = [ogg mutableCopy];
+        [plain replaceBytesInRange:NSMakeRange(0, 16) withBytes:NULL length:0];
+        xorHead(plain, key);
+        NSMutableData *wav = wavFromOgg(plain);
+        if (wav) {
+            xorHead(wav, key);
+            [wav replaceBytesInRange:NSMakeRange(0, 0) withBytes:ogg.bytes length:16];
+        }
+        return wav;
+    };
+}
+
+static NSMutableData *_Nullable wavFromOgg(NSData *ogg) {
+    size_t length = 0;
+    unsigned char *wav = mvmz_ogg_to_wav(ogg.bytes, ogg.length, &length);
+    return wav ? [NSMutableData dataWithBytesNoCopy:wav length:length freeWhenDone:YES] : nil;
 }
 
 static void xorHead(NSMutableData *data, NSData *key) {
