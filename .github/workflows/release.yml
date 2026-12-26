@@ -18,6 +18,8 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v6
 
@@ -70,3 +72,30 @@ jobs:
         with:
           name: mvmz-ios
           path: mvmz-ios.tar.gz
+
+  # A job of its own, so a re-run after a failed event does not create the
+  # release a second time.
+  notify:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Send the core-released event
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_DISPATCH_TOKEN }}
+          TARGET: ${{ vars.RELEASE_DISPATCH_REPO }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          if [ -z "$TARGET" ]; then
+            echo "::notice::RELEASE_DISPATCH_REPO is not set, so no core-released event goes out."
+            exit 0
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::RELEASE_DISPATCH_REPO is set, but RELEASE_DISPATCH_TOKEN is not."
+            exit 1
+          fi
+          jq -n --arg version "$GITHUB_REF_NAME" --arg sha256 "$SHA256" \
+            '{event_type: "core-released", client_payload: {core: "mvmz", version: $version, asset: "mvmz-ios.tar.gz", sha256: $sha256}}' \
+            | gh api "repos/$TARGET/dispatches" --input -
